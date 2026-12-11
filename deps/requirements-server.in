@@ -1,0 +1,12 @@
+# Server-side dependency ranges. Exact resolutions live in requirements-server.lock.
+#
+# component                     range                  used by
+psycopg[binary]>=3.3,<3.4                            # storage layer
+SQLAlchemy>=2.1,<2.2                                 # storage layer
+alembic>=1.20,<1.21                                  # storage layer
+jsonschema>=4.26,<5                                  # stand configuration schema (documentary)
+keyring>=25.7,<26                                    # secrets (fail-closed)
+PyJWT[crypto]>=2.15,<3                               # OIDC probe
+cryptography>=50,<51                                 # OIDC probe
+python-docx>=1.2,<2                                  # report export
+openpyxl>=3.1.5,<4                                   # report export

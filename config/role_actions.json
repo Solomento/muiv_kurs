@@ -1,0 +1,83 @@
+{
+  "default_deny": true,
+  "rows": [
+    {
+      "id": "RA-01",
+      "observer": "Y",
+      "operator": "Y",
+      "administrator": "Y"
+    },
+    {
+      "id": "RA-02",
+      "observer": "N",
+      "operator": "Y-assigned",
+      "administrator": "Y"
+    },
+    {
+      "id": "RA-03",
+      "observer": "N",
+      "operator": "N",
+      "administrator": "Y"
+    },
+    {
+      "id": "RA-04",
+      "observer": "N",
+      "operator": "Y-assigned",
+      "administrator": "Y"
+    },
+    {
+      "id": "RA-05",
+      "observer": "N",
+      "operator": "N",
+      "administrator": "Y-explicit"
+    },
+    {
+      "id": "RA-06",
+      "observer": "N",
+      "operator": "N",
+      "administrator": "N"
+    },
+    {
+      "id": "RA-07",
+      "observer": "Y-accessible",
+      "operator": "Y-assigned",
+      "administrator": "Y"
+    },
+    {
+      "id": "RA-08",
+      "observer": "N",
+      "operator": "N",
+      "administrator": "Y"
+    },
+    {
+      "id": "RA-09",
+      "observer": "N",
+      "operator": "Y-assigned",
+      "administrator": "Y"
+    },
+    {
+      "id": "RA-10",
+      "observer": "N",
+      "operator": "N",
+      "administrator": "Y-write-only"
+    },
+    {
+      "id": "RA-11",
+      "observer": "N",
+      "operator": "Y-own-assigned",
+      "administrator": "Y"
+    },
+    {
+      "id": "RA-12",
+      "observer": "N",
+      "operator": "Y-assigned-no-side-effects",
+      "administrator": "Y"
+    },
+    {
+      "id": "RA-13",
+      "observer": "N",
+      "operator": "N",
+      "administrator": "Y"
+    }
+  ]
+}

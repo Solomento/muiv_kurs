@@ -1,0 +1,40 @@
+# Example configuration of the storage layer.
+#
+# Every value in this file is a non-secret example.  The real file is
+# config/settings.local.toml, which is never committed, never packaged and
+# never copied into evidence.
+#
+# The three DSNs below are read from the environment by the tools in tools/:
+#
+#   AUTHSVC_ADMIN_DSN    cluster administrator, used once to create the roles
+#                        and the application database
+#   AUTHSVC_OWNER_DSN    schema owner, used by the migration command only
+#   AUTHSVC_RUNTIME_DSN  application runtime role, used by the service
+#
+# The passwords of the two application roles are never written here.  They are
+# read by tools/db_roles.py from a file with mode 0600 or from the environment
+# variables AUTHSVC_OWNER_PASSWORD and AUTHSVC_RUNTIME_PASSWORD.
+
+[database]
+# The schema owner.  It owns every object of the application schema and runs
+# "alembic upgrade head"; it is NOSUPERUSER and NOCREATEROLE and is never used
+# by the running service.
+owner_dsn = "postgresql+psycopg://authsvc_owner:<password>@127.0.0.1:55432/authsvc"
+
+# The application runtime role.  It holds no DDL right, no temporary-table
+# right and no membership in the owner role.
+runtime_dsn = "postgresql+psycopg://authsvc_runtime:<password>@127.0.0.1:55432/authsvc"
+
+# The isolated cluster administrator.  It is the only account that may create
+# a role, and it exists only inside the private cluster.
+admin_dsn = "postgresql://authsvc_bootstrap:<password>@127.0.0.1:55432/postgres"
+
+# The application database and the high loopback port it listens on.
+database = "authsvc"
+port = 55432
+
+[migrations]
+# The Alembic configuration that the migration command uses.  The owner DSN is
+# not stored here: the command reads AUTHSVC_OWNER_DSN from the environment.
+ini = "alembic.ini"
+script_location = "migrations"

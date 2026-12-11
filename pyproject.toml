@@ -1,0 +1,80 @@
+# Package metadata and shared development checks.
+[build-system]
+requires = ["setuptools>=77"]
+build-backend = "setuptools.build_meta"
+
+[project]
+name = "authsvc"
+version = "0.1.0"
+description = "Local unified-authentication deployment control service"
+requires-python = ">=3.14,<3.15"
+# authsvc.core is stdlib-only. Runtime dependencies are pinned in
+# deps/requirements-server.lock; the native Windows packaging environment is
+# pinned in deps/requirements-client-build.lock. Tkinter is supplied by Python.
+dependencies = []
+
+[project.optional-dependencies]
+# Exact pins. Full transitive resolution lives in deps/requirements-dev.lock.
+dev = ["pytest==9.1.1", "ruff==0.17.0"]
+
+[tool.setuptools]
+package-dir = { "" = "src" }
+
+[tool.setuptools.packages.find]
+where = ["src"]
+include = ["authsvc*"]
+
+[tool.pytest.ini_options]
+minversion = "9.0"
+testpaths = ["tests"]
+pythonpath = ["src"]
+addopts = "-ra --strict-markers --strict-config"
+markers = [
+  "unit: pure in-process tests; no network, no external service, no database",
+  "hygiene: static source-purity and import-boundary checks (tests/unit/test_core_hygiene.py)",
+  "integration_db: owns a temporary PostgreSQL cluster; AUTHSVC_INTEGRATION=1",
+  "integration_secret: needs a live Secret Service backend",
+  "system_db: needs an actual PostgreSQL cluster at runtime",
+  "system_stand: needs an actual IAM stand and Docker engine",
+  "api: HTTP API surface tests",
+  "client_gui: Tkinter client tests",
+]
+
+[tool.ruff]
+line-length = 100
+target-version = "py314"
+src = ["src", "tests"]
+extend-exclude = [".venv", "dist", "build"]
+
+[tool.ruff.lint]
+select = [
+  "A",   # flake8-builtins: shadowing
+  "ARG", # flake8-unused-arguments
+  "B",   # flake8-bugbear
+  "C4",  # flake8-comprehensions
+  "DTZ", # flake8-datetimez: no naive datetimes
+  "E",   # pycodestyle errors
+  "F",   # pyflakes
+  "I",   # isort
+  "N",   # pep8-naming
+  "PIE", # flake8-pie
+  "PT",  # flake8-pytest-style
+  "RET", # flake8-return
+  "RUF", # ruff-specific
+  "SIM", # flake8-simplify
+  "T20", # flake8-print: no print() outside cli/client/launcher
+  "TID", # flake8-tidy-imports
+  "UP",  # pyupgrade
+  "W",   # pycodestyle warnings
+]
+
+[tool.ruff.lint.per-file-ignores]
+"tests/**" = ["ARG", "S101", "T20"]
+# Preserve the SQL layout and import order of the initial migration.
+"migrations/versions/0001_initial_schema.py" = ["E501", "I001"]
+# The role and grant revision freezes its SQL verbatim inside the revision, so
+# the quoted statements keep the line layout of the SQL they carry.
+"migrations/versions/0002_roles_and_grants.py" = ["E501"]
+# LeaseLost / QuarantinedEnv / PermissionDenied are public names of the core package
+# that other packages import, so the exception naming convention yields to them.
+"src/authsvc/core/errors.py" = ["N818"]

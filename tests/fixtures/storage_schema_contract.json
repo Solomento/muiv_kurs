@@ -1,0 +1,956 @@
+{
+  "app_user": {
+    "columns": [
+      {
+        "n": "id",
+        "t": "uuid",
+        "null": false,
+        "pk": true
+      },
+      {
+        "n": "username",
+        "t": "text",
+        "null": false
+      },
+      {
+        "n": "password_scrypt",
+        "t": "text",
+        "null": false
+      },
+      {
+        "n": "is_disabled",
+        "t": "boolean",
+        "null": false,
+        "default": false
+      },
+      {
+        "n": "created_at",
+        "t": "timestamptz",
+        "null": false
+      },
+      {
+        "n": "updated_at",
+        "t": "timestamptz",
+        "null": false
+      }
+    ],
+    "constraints": [
+      "uq_app_user_username UNIQUE (username)",
+      "ck_app_user_times CHECK (updated_at >= created_at)"
+    ],
+    "indexes": [
+      "ix_app_user_username_disabled (username, is_disabled)"
+    ],
+    "identity_note": "username is an identity column: the runtime UPDATE allowlist covers only password_scrypt, is_disabled and updated_at, so a rename is impossible for the application role. The reduction is enumerated in roles.reductions_versus_accepted."
+  },
+  "role": {
+    "columns": [
+      {
+        "n": "id",
+        "t": "smallint",
+        "null": false,
+        "pk": true
+      },
+      {
+        "n": "code",
+        "t": "text",
+        "null": false
+      }
+    ],
+    "constraints": [
+      "uq_role_code UNIQUE (code)",
+      "ck_role_code CHECK (code IN ('administrator','operator','observer'))"
+    ],
+    "runtime_rights": "SELECT only.",
+    "seed_ownership": "seed rows are written by an owner migration authored in migrations/versions/0003_standard_roles.py, executed by authsvc_owner during the migration phase. The runtime role never inserts or updates a role.",
+    "code_stability": "G24 refuses any UPDATE of code for every role."
+  },
+  "assignment": {
+    "columns": [
+      {
+        "n": "id",
+        "t": "uuid",
+        "null": false,
+        "pk": true
+      },
+      {
+        "n": "user_id",
+        "t": "uuid",
+        "null": false,
+        "fk": "app_user(id) ON DELETE CASCADE"
+      },
+      {
+        "n": "role_id",
+        "t": "smallint",
+        "null": false,
+        "fk": "role(id) ON DELETE RESTRICT"
+      },
+      {
+        "n": "scope_type",
+        "t": "text",
+        "null": false
+      },
+      {
+        "n": "project_id",
+        "t": "uuid",
+        "null": true,
+        "fk": "project(id) ON DELETE CASCADE"
+      },
+      {
+        "n": "environment_id",
+        "t": "uuid",
+        "null": true,
+        "fk": "environment(id) ON DELETE CASCADE"
+      },
+      {
+        "n": "created_at",
+        "t": "timestamptz",
+        "null": false
+      }
+    ],
+    "constraints": [
+      "ck_assignment_scope_type CHECK (scope_type IN ('all','project','environment'))",
+      "ck_assignment_scope CHECK ((scope_type='all' AND project_id IS NULL AND environment_id IS NULL) OR (scope_type='project' AND project_id IS NOT NULL AND environment_id IS NULL) OR (scope_type='environment' AND project_id IS NOT NULL AND environment_id IS NOT NULL))",
+      "uq_assignment_scope UNIQUE NULLS NOT DISTINCT (user_id, role_id, scope_type, project_id, environment_id)"
+    ],
+    "indexes": [
+      "ix_assignment_user (user_id)",
+      "ix_assignment_project (project_id)",
+      "ix_assignment_environment (environment_id)"
+    ],
+    "runtime_rights": "the only table where runtime DELETE is granted, because revoking an assignment is the accepted lifecycle"
+  },
+  "session": {
+    "columns": [
+      {
+        "n": "id",
+        "t": "uuid",
+        "null": false,
+        "pk": true
+      },
+      {
+        "n": "token_hash",
+        "t": "text",
+        "null": false
+      },
+      {
+        "n": "user_id",
+        "t": "uuid",
+        "null": false,
+        "fk": "app_user(id) ON DELETE CASCADE"
+      },
+      {
+        "n": "issued_at",
+        "t": "timestamptz",
+        "null": false
+      },
+      {
+        "n": "expires_at",
+        "t": "timestamptz",
+        "null": false
+      },
+      {
+        "n": "revoked_at",
+        "t": "timestamptz",
+        "null": true
+      },
+      {
+        "n": "last_seen_at",
+        "t": "timestamptz",
+        "null": false
+      }
+    ],
+    "constraints": [
+      "uq_session_token_hash UNIQUE (token_hash)",
+      "ck_session_times CHECK (expires_at > issued_at AND last_seen_at >= issued_at)",
+      "ck_session_revoked CHECK (revoked_at IS NULL OR revoked_at >= issued_at)"
+    ],
+    "indexes": [
+      "ix_session_user_live (user_id, expires_at) WHERE revoked_at IS NULL"
+    ],
+    "guard": "G21: revoked_at is written once and never cleared; expires_at and token_hash are immutable",
+    "runtime_rights": "SELECT, INSERT and UPDATE(last_seen_at, revoked_at). DELETE is denied; revocation is the accepted soft route."
+  },
+  "project": {
+    "columns": [
+      {
+        "n": "id",
+        "t": "uuid",
+        "null": false,
+        "pk": true
+      },
+      {
+        "n": "name",
+        "t": "text",
+        "null": false
+      },
+      {
+        "n": "description",
+        "t": "text",
+        "null": true
+      },
+      {
+        "n": "created_at",
+        "t": "timestamptz",
+        "null": false
+      },
+      {
+        "n": "archived_at",
+        "t": "timestamptz",
+        "null": true
+      }
+    ],
+    "constraints": [
+      "ck_project_archived CHECK (archived_at IS NULL OR archived_at >= created_at)"
+    ],
+    "indexes": [
+      "ix_project_name (name)"
+    ],
+    "name_uniqueness": "not unique, decided: the accepted contract states uniqueness only for app_user.username and session.token_hash and is silent here.",
+    "archive_rule": "G27 makes archived_at write-once, so an archived project cannot be resurrected through the application role. The reduction is enumerated."
+  },
+  "environment": {
+    "columns": [
+      {
+        "n": "id",
+        "t": "uuid",
+        "null": false,
+        "pk": true,
+        "note": "new_env_id()"
+      },
+      {
+        "n": "installation_id",
+        "t": "uuid",
+        "null": false
+      },
+      {
+        "n": "project_id",
+        "t": "uuid",
+        "null": false,
+        "fk": "project(id) ON DELETE RESTRICT"
+      },
+      {
+        "n": "iam_version",
+        "t": "text",
+        "null": false
+      },
+      {
+        "n": "pg_major",
+        "t": "integer",
+        "null": false
+      },
+      {
+        "n": "iam_digest",
+        "t": "text",
+        "null": false
+      },
+      {
+        "n": "pg_digest",
+        "t": "text",
+        "null": false
+      },
+      {
+        "n": "amd64_manifest_digests",
+        "t": "jsonb",
+        "null": false,
+        "note": "no empty default; a non-empty object CHECK is required, see ck_environment_json"
+      },
+      {
+        "n": "stand_dir",
+        "t": "text",
+        "null": false
+      },
+      {
+        "n": "compose_project_name",
+        "t": "text",
+        "null": false,
+        "state": "NOT NULL unless a later decision justifies NULL"
+      },
+      {
+        "n": "ports",
+        "t": "jsonb",
+        "null": false,
+        "note": "no default; shape constrained by ck_environment_ports"
+      },
+      {
+        "n": "container_env",
+        "t": "jsonb",
+        "null": false,
+        "note": "no default; shape constrained by ck_environment_container_env"
+      },
+      {
+        "n": "state",
+        "t": "text",
+        "null": false,
+        "default": "'unknown'"
+      },
+      {
+        "n": "quarantined",
+        "t": "boolean",
+        "null": false,
+        "default": false
+      },
+      {
+        "n": "fencing_generation",
+        "t": "bigint",
+        "null": false,
+        "default": 0
+      },
+      {
+        "n": "active_run_id",
+        "t": "uuid",
+        "null": true,
+        "fk": "run(id) ON DELETE RESTRICT",
+        "state": "the FK is added in migration 0002 to break the run and environment cycle"
+      },
+      {
+        "n": "daemon_id",
+        "t": "text",
+        "null": false
+      },
+      {
+        "n": "daemon_root_dir",
+        "t": "text",
+        "null": false
+      },
+      {
+        "n": "docker_context",
+        "t": "text",
+        "null": false
+      },
+      {
+        "n": "daemon_rootless",
+        "t": "boolean",
+        "null": false
+      },
+      {
+        "n": "created_at",
+        "t": "timestamptz",
+        "null": false
+      },
+      {
+        "n": "removed_at",
+        "t": "timestamptz",
+        "null": true
+      }
+    ],
+    "constraints": [
+      "uq_environment_installation UNIQUE (installation_id)",
+      "ck_environment_state CHECK (state IN ('ready','unknown'))",
+      "ck_environment_fencing CHECK (fencing_generation >= 0)",
+      "ck_environment_removed CHECK (removed_at IS NULL OR removed_at >= created_at)",
+      "ck_environment_json CHECK (jsonb_typeof(amd64_manifest_digests) = 'object' AND amd64_manifest_digests <> '{}'::jsonb AND jsonb_typeof(ports) = 'object' AND jsonb_typeof(container_env) = 'object')",
+      "ck_environment_digests CHECK (iam_digest ~ '^sha256:[0-9a-f]{64}$' AND pg_digest ~ '^sha256:[0-9a-f]{64}$')",
+      "ck_environment_ports CHECK ((ports - ARRAY['keycloak_http','keycloak_https','postgres']) = '{}'::jsonb AND ports ?& ARRAY['keycloak_http','postgres'] AND (CASE WHEN jsonb_typeof(ports->'keycloak_http') = 'number' THEN (ports->>'keycloak_http')::numeric = trunc((ports->>'keycloak_http')::numeric) AND (ports->>'keycloak_http')::numeric BETWEEN 1 AND 65535 ELSE false END) AND (CASE WHEN jsonb_typeof(ports->'postgres') = 'number' THEN (ports->>'postgres')::numeric = trunc((ports->>'postgres')::numeric) AND (ports->>'postgres')::numeric BETWEEN 1 AND 65535 ELSE false END) AND (NOT (ports ? 'keycloak_https') OR (CASE WHEN jsonb_typeof(ports->'keycloak_https') = 'number' THEN (ports->>'keycloak_https')::numeric = trunc((ports->>'keycloak_https')::numeric) AND (ports->>'keycloak_https')::numeric BETWEEN 1 AND 65535 ELSE false END)))",
+      "ck_environment_container_env CHECK ((container_env - ARRAY['KC_HEALTH_ENABLED','KC_HTTP_ENABLED','KC_HOSTNAME','PG_MAX_CONNECTIONS']) = '{}'::jsonb AND (NOT (container_env ? 'KC_HEALTH_ENABLED') OR jsonb_typeof(container_env->'KC_HEALTH_ENABLED') = 'boolean') AND (NOT (container_env ? 'KC_HTTP_ENABLED') OR jsonb_typeof(container_env->'KC_HTTP_ENABLED') = 'boolean') AND (NOT (container_env ? 'KC_HOSTNAME') OR (jsonb_typeof(container_env->'KC_HOSTNAME') = 'string' AND (container_env->>'KC_HOSTNAME') ~ '^[A-Za-z0-9.-]{1,253}$')) AND (NOT (container_env ? 'PG_MAX_CONNECTIONS') OR (CASE WHEN jsonb_typeof(container_env->'PG_MAX_CONNECTIONS') = 'number' THEN (container_env->>'PG_MAX_CONNECTIONS')::numeric = trunc((container_env->>'PG_MAX_CONNECTIONS')::numeric) AND (container_env->>'PG_MAX_CONNECTIONS')::numeric BETWEEN 1 AND 10000 ELSE false END)))"
+    ],
+    "container_env_provisional": "the four keys and their types are read from config/jsonschema/stand-config.schema.json: KC_HEALTH_ENABLED boolean, KC_HTTP_ENABLED boolean, KC_HOSTNAME hostname string, PG_MAX_CONNECTIONS integer 1..10000. The key list is provisional, and this schema adds no object-valued secret field to it: the stand configuration keeps secret_refs separate, with keyring identifiers only.",
+    "removed_containers": "ADMIN_PASSWORD, ADMIN_USER and AUTH_HOST_BIND, are not part of this schema. No plaintext secret value has any column in this schema.",
+    "indexes": [
+      "ix_environment_project_state (project_id, state)",
+      "ix_environment_active_run (active_run_id) WHERE active_run_id IS NOT NULL",
+      "ix_environment_quarantined (id) WHERE quarantined"
+    ],
+    "immutable_after_create": [
+      "installation_id",
+      "iam_version",
+      "pg_major",
+      "iam_digest",
+      "pg_digest",
+      "stand_dir",
+      "compose_project_name",
+      "daemon_id",
+      "daemon_root_dir",
+      "docker_context",
+      "daemon_rootless"
+    ],
+    "immutability_enforcement": "the runtime UPDATE allowlist omits those eleven columns and G13 refuses the change for every role",
+    "removal_rule": "G26 makes removed_at write-once and refuses the write while state='unknown', quarantined is true, or active_run_id is not null, which encodes the accepted rule that unknown blocks apply and remove.",
+    "fencing_rule": "environment.fencing_generation is the single monotonic counter for the environment, guaranteed never to decrease across any update for any role (SQLSTATE 23514). Increments are strictly bounded to three canonical lifecycle events (+1 on slot installation under G14, +1 on safety quarantine under G15, and +1 on quarantine clearance under G15); all other environment updates (slot clearing on normal/fenced finish under G14, state change under G16, removal under G26) must leave fencing_generation unchanged. Generations match during normal live execution; they intentionally diverge during lease-expiry quarantine (run.fencing_generation = N vs environment.fencing_generation = N+1) to fence off the expired run until explicit fenced terminalization. Run generation is write-once-after-start and never rewritten."
+  },
+  "ownership_manifest": {
+    "columns": [
+      {
+        "n": "env_id",
+        "t": "uuid",
+        "null": false,
+        "pk_part": 1,
+        "fk": "environment(id) ON DELETE RESTRICT"
+      },
+      {
+        "n": "captured_at",
+        "t": "timestamptz",
+        "null": false,
+        "pk_part": 2
+      },
+      {
+        "n": "compose_project",
+        "t": "text",
+        "null": false
+      },
+      {
+        "n": "daemon_id",
+        "t": "text",
+        "null": false
+      },
+      {
+        "n": "daemon_root_dir",
+        "t": "text",
+        "null": false
+      },
+      {
+        "n": "docker_context",
+        "t": "text",
+        "null": false
+      },
+      {
+        "n": "daemon_rootless",
+        "t": "boolean",
+        "null": false
+      },
+      {
+        "n": "resources",
+        "t": "jsonb",
+        "null": false
+      }
+    ],
+    "constraints": [
+      "pk_ownership_manifest PRIMARY KEY (env_id, captured_at)",
+      "ck_ownership_manifest_resources CHECK (jsonb_typeof(resources)='object')"
+    ],
+    "indexes": [
+      "ix_ownership_manifest_env_time (env_id, captured_at DESC)"
+    ],
+    "runtime_rights": "INSERT and SELECT only; G18 refuses UPDATE and DELETE and the BEFORE TRUNCATE statement trigger refuses truncation"
+  },
+  "tombstone": {
+    "columns": [
+      {
+        "n": "id",
+        "t": "uuid",
+        "null": false,
+        "pk": true
+      },
+      {
+        "n": "environment_id",
+        "t": "uuid",
+        "null": false,
+        "fk": "environment(id) ON DELETE RESTRICT"
+      },
+      {
+        "n": "installation_id",
+        "t": "uuid",
+        "null": false
+      },
+      {
+        "n": "resources",
+        "t": "jsonb",
+        "null": false
+      },
+      {
+        "n": "volumes_kept",
+        "t": "jsonb",
+        "null": false
+      },
+      {
+        "n": "origin",
+        "t": "jsonb",
+        "null": false
+      },
+      {
+        "n": "created_at",
+        "t": "timestamptz",
+        "null": false
+      }
+    ],
+    "constraints": [
+      "ck_tombstone_json CHECK (jsonb_typeof(resources)='object' AND jsonb_typeof(volumes_kept)='object' AND jsonb_typeof(origin)='object')",
+      "uq_tombstone_installation UNIQUE (installation_id)"
+    ],
+    "indexes": [
+      "ix_tombstone_installation (installation_id)"
+    ],
+    "unique_decision": "ratified: installation_id is already unique per environment, so a second tombstone for one installation is a defect.",
+    "runtime_rights": "INSERT and SELECT only; G19 refuses UPDATE and DELETE, and the BEFORE TRUNCATE statement trigger refuses truncation"
+  },
+  "plan": {
+    "columns": [
+      {
+        "n": "id",
+        "t": "uuid",
+        "null": false,
+        "pk": true
+      },
+      {
+        "n": "environment_id",
+        "t": "uuid",
+        "null": false,
+        "fk": "environment(id) ON DELETE RESTRICT"
+      },
+      {
+        "n": "author_id",
+        "t": "uuid",
+        "null": false,
+        "fk": "app_user(id) ON DELETE RESTRICT"
+      },
+      {
+        "n": "template_version",
+        "t": "text",
+        "null": false
+      },
+      {
+        "n": "steps",
+        "t": "jsonb",
+        "null": false
+      },
+      {
+        "n": "state",
+        "t": "text",
+        "null": false,
+        "default": "'draft'"
+      },
+      {
+        "n": "resume_only",
+        "t": "boolean",
+        "null": false,
+        "default": false
+      },
+      {
+        "n": "created_at",
+        "t": "timestamptz",
+        "null": false
+      }
+    ],
+    "constraints": [
+      "ck_plan_state CHECK (state IN ('draft','validated','approved','rejected','completed','superseded'))",
+      "ck_plan_steps CHECK (jsonb_typeof(steps)='array' AND jsonb_array_length(steps) > 0)"
+    ],
+    "indexes": [
+      "ux_plan_approved_per_env UNIQUE (environment_id) WHERE state = 'approved'",
+      "ix_plan_env_state (environment_id, state)",
+      "ix_plan_author (author_id, created_at DESC)"
+    ],
+    "index_note": "the partial unique predicate is the accepted one verbatim and includes resume_only plans",
+    "steps_lifetime": [
+      "steps and template_version are write-once at INSERT for every role. They are not in the runtime UPDATE allowlist at all, and G02 refuses any UPDATE of them, so double protection holds in every state.",
+      "A recomputation is a NEW plan row with a new id. The old validated plan moves validated to rejected. PlanRepo has no update_steps and no recompute_steps method.",
+      "A never-run plan demoted after a transient read-back diff may be re-approved with a fresh approval over exactly the same immutable steps, which is the accepted reuse route.",
+      "The snapshot immutability requirement is satisfied by approval.snapshot plus approval.snapshot_sha256, which G05 freezes for the life of the approval row."
+    ]
+  },
+  "approval": {
+    "columns": [
+      {
+        "n": "id",
+        "t": "uuid",
+        "null": false,
+        "pk": true
+      },
+      {
+        "n": "plan_id",
+        "t": "uuid",
+        "null": false,
+        "fk": "plan(id) ON DELETE RESTRICT"
+      },
+      {
+        "n": "approver_id",
+        "t": "uuid",
+        "null": false,
+        "fk": "app_user(id) ON DELETE RESTRICT"
+      },
+      {
+        "n": "snapshot",
+        "t": "jsonb",
+        "null": false
+      },
+      {
+        "n": "snapshot_sha256",
+        "t": "text",
+        "null": false
+      },
+      {
+        "n": "state_fingerprint",
+        "t": "text",
+        "null": false
+      },
+      {
+        "n": "decided_at",
+        "t": "timestamptz",
+        "null": false
+      },
+      {
+        "n": "readback_invalidated_at",
+        "t": "timestamptz",
+        "null": true
+      }
+    ],
+    "constraints": [
+      "ck_approval_snapshot_sha256 CHECK (snapshot_sha256 ~ '^[0-9a-f]{64}$')",
+      "ck_approval_readback CHECK (readback_invalidated_at IS NULL OR readback_invalidated_at >= decided_at)"
+    ],
+    "indexes": [
+      "ix_approval_plan (plan_id, decided_at DESC)"
+    ],
+    "no_pointer_column": "no run-existence pointer exists; run existence is a serialized read under guards.serialization_protocol S09, so the runtime role has no writable column that expresses it.",
+    "spent_definition": "an approval is spent when readback_invalidated_at is not null. G07 makes that transition one-way. A spent approval can never start a run (G08) and never satisfies G04a.",
+    "currency_rule": "deferred trigger dtrg_approval_currency enforces at commit that an approved plan has exactly one unspent approval and a draft or validated plan has none, so a stale approval cannot survive a demotion."
+  },
+  "run": {
+    "columns": [
+      {
+        "n": "id",
+        "t": "uuid",
+        "null": false,
+        "pk": true
+      },
+      {
+        "n": "plan_id",
+        "t": "uuid",
+        "null": false,
+        "fk": "plan(id) ON DELETE RESTRICT"
+      },
+      {
+        "n": "approval_id",
+        "t": "uuid",
+        "null": false,
+        "fk": "approval(id) ON DELETE RESTRICT"
+      },
+      {
+        "n": "is_resume",
+        "t": "boolean",
+        "null": false
+      },
+      {
+        "n": "resume_of_run_id",
+        "t": "uuid",
+        "null": true,
+        "fk": "run(id) ON DELETE RESTRICT"
+      },
+      {
+        "n": "snapshot_sha256",
+        "t": "text",
+        "null": false
+      },
+      {
+        "n": "resume_step_subset",
+        "t": "jsonb",
+        "null": true
+      },
+      {
+        "n": "submitted_by_user_id",
+        "t": "uuid",
+        "null": false,
+        "fk": "app_user(id) ON DELETE RESTRICT"
+      },
+      {
+        "n": "environment_id",
+        "t": "uuid",
+        "null": false,
+        "fk": "environment(id) ON DELETE RESTRICT"
+      },
+      {
+        "n": "state",
+        "t": "text",
+        "null": false,
+        "default": "'queued'"
+      },
+      {
+        "n": "outcome",
+        "t": "text",
+        "null": true
+      },
+      {
+        "n": "lease_expires_at",
+        "t": "timestamptz",
+        "null": true
+      },
+      {
+        "n": "heartbeat_at",
+        "t": "timestamptz",
+        "null": true
+      },
+      {
+        "n": "fencing_generation",
+        "t": "bigint",
+        "null": false,
+        "default": 0
+      },
+      {
+        "n": "owner_host",
+        "t": "text",
+        "null": true
+      },
+      {
+        "n": "owner_pid",
+        "t": "integer",
+        "null": true
+      },
+      {
+        "n": "owner_pid_start_ticks",
+        "t": "bigint",
+        "null": true
+      },
+      {
+        "n": "owner_boot_id",
+        "t": "uuid",
+        "null": true
+      },
+      {
+        "n": "cancellation_requested",
+        "t": "boolean",
+        "null": false,
+        "default": false
+      },
+      {
+        "n": "started_at",
+        "t": "timestamptz",
+        "null": true,
+        "note": "nullable on INSERT; set once by application at queued-to-running under G10; stays NULL for a never-started cancelled run under ck_run_started_consistency"
+      },
+      {
+        "n": "finished_at",
+        "t": "timestamptz",
+        "null": true
+      }
+    ],
+    "constraints": [
+      "ck_run_state CHECK (state IN ('queued','running','reconciling','finished'))",
+      "ck_run_outcome CHECK (outcome IS NULL OR outcome IN ('succeeded','failed','cancelled','interrupted','partially_applied'))",
+      "ck_run_outcome_iff_finished CHECK ((state = 'finished') = (outcome IS NOT NULL))",
+      "ck_run_finished_at_iff_finished CHECK ((state = 'finished') = (finished_at IS NOT NULL))",
+      "ck_run_started_consistency CHECK ((state IN ('running','reconciling') AND started_at IS NOT NULL) OR (state = 'queued' AND started_at IS NULL) OR (state = 'finished' AND (started_at IS NOT NULL OR outcome = 'cancelled')))",
+      "ck_run_resume_link CHECK (is_resume = (resume_of_run_id IS NOT NULL) AND is_resume = (resume_step_subset IS NOT NULL))",
+      "ck_run_hash CHECK (snapshot_sha256 ~ '^[0-9a-f]{64}$')",
+      "ck_run_fencing CHECK (fencing_generation >= 0)",
+      "ck_run_identity CHECK ((owner_host IS NULL AND owner_pid IS NULL AND owner_pid_start_ticks IS NULL AND owner_boot_id IS NULL) OR (owner_host IS NOT NULL AND owner_pid IS NOT NULL AND owner_pid_start_ticks IS NOT NULL AND owner_boot_id IS NOT NULL))",
+      "ck_run_times CHECK (finished_at IS NULL OR finished_at >= started_at)"
+    ],
+    "constraint_notes": [
+      "The two if-and-only-if checks replace the single ck_run_terminal: a running row carrying outcome='succeeded' with a null finished_at now fails, and so does the reverse.",
+      "ck_run_started_consistency keeps a real started_at for any run that started and still allows a never-started cancellation with a null started_at.",
+      "started_at is nullable on INSERT (defaulting to NULL) to allow queued submissions under G08; ck_run_started_consistency requires started_at IS NULL while queued, and requires started_at NOT NULL once running or reconciling. A cancelled-before-start run moves queued-to-finished leaving started_at NULL. Once set on queued-to-running, started_at is write-once under G10.",
+      "run.fencing_generation is initialized to 0 on queued INSERT, set once on queued->running to match the environment slot generation, and is strictly write-once/immutable across running, reconciling, and finished states under G12. Any attempt to modify it after start is refused with SQLSTATE 23514."
+    ],
+    "indexes": [
+      "ux_run_active_per_env UNIQUE (environment_id) WHERE state IN ('running','reconciling')",
+      "ux_run_initial_per_approval UNIQUE (approval_id) WHERE is_resume = false",
+      "ux_run_initial_per_plan UNIQUE (plan_id) WHERE is_resume = false",
+      "ix_run_plan (plan_id)",
+      "ix_run_resume_chain (resume_of_run_id)",
+      "ix_run_submitter (submitted_by_user_id, started_at DESC NULLS FIRST)"
+    ],
+    "index_notes": [
+      "The first two predicates are the accepted ones verbatim. The third closes the approval-reuse hole: one initial run per plan as well as per approval.",
+      "The active-run predicate covers running and reconciling only; a queued run does not occupy the slot but still blocks supersede through G04."
+    ]
+  },
+  "step": {
+    "columns": [
+      {
+        "n": "id",
+        "t": "uuid",
+        "null": false,
+        "pk": true
+      },
+      {
+        "n": "run_id",
+        "t": "uuid",
+        "null": false,
+        "fk": "run(id) ON DELETE CASCADE"
+      },
+      {
+        "n": "seq",
+        "t": "integer",
+        "null": false
+      },
+      {
+        "n": "adapter_action",
+        "t": "text",
+        "null": false
+      },
+      {
+        "n": "args_frozen",
+        "t": "jsonb",
+        "null": false
+      },
+      {
+        "n": "state",
+        "t": "text",
+        "null": false
+      },
+      {
+        "n": "result",
+        "t": "jsonb",
+        "null": true
+      },
+      {
+        "n": "consequences",
+        "t": "jsonb",
+        "null": true
+      },
+      {
+        "n": "started_at",
+        "t": "timestamptz",
+        "null": true
+      },
+      {
+        "n": "finished_at",
+        "t": "timestamptz",
+        "null": true
+      }
+    ],
+    "constraints": [
+      "uq_step_run_seq UNIQUE (run_id, seq)",
+      "ck_step_seq CHECK (seq >= 0)",
+      "ck_step_state CHECK (state IN ('PENDING','RUNNING','SUCCEEDED','FAILED','SKIPPED','CANCELLED'))",
+      "ck_step_json CHECK (jsonb_typeof(args_frozen)='object')",
+      "ck_step_times CHECK (finished_at IS NULL OR started_at IS NULL OR finished_at >= started_at)"
+    ],
+    "indexes": [
+      "ix_step_run_state (run_id, state)"
+    ],
+    "guards": "G20 mirrors the core step transition table and refuses any change to a terminal step; G25 refuses a step insert on a finished run and a step update under a finished parent, except the one non-effecting queued-cancel transition",
+    "runtime_rights": "SELECT, INSERT and UPDATE(state, result, consequences, started_at, finished_at). DELETE is denied."
+  },
+  "audit_event": {
+    "columns": [
+      {
+        "n": "id",
+        "t": "bigserial",
+        "null": false,
+        "pk": true
+      },
+      {
+        "n": "occurred_at",
+        "t": "timestamptz",
+        "null": false
+      },
+      {
+        "n": "actor_user_id",
+        "t": "uuid",
+        "null": true,
+        "fk": "app_user(id) ON DELETE RESTRICT"
+      },
+      {
+        "n": "actor_role",
+        "t": "text",
+        "null": false
+      },
+      {
+        "n": "action_code",
+        "t": "text",
+        "null": false
+      },
+      {
+        "n": "target_type",
+        "t": "text",
+        "null": false
+      },
+      {
+        "n": "target_id",
+        "t": "text",
+        "null": true
+      },
+      {
+        "n": "project_id",
+        "t": "uuid",
+        "null": true,
+        "fk": "project(id) ON DELETE RESTRICT"
+      },
+      {
+        "n": "environment_id",
+        "t": "uuid",
+        "null": true,
+        "fk": "environment(id) ON DELETE RESTRICT"
+      },
+      {
+        "n": "outcome",
+        "t": "text",
+        "null": false
+      },
+      {
+        "n": "detail",
+        "t": "jsonb",
+        "null": false,
+        "default": "'{}'::jsonb"
+      }
+    ],
+    "constraints": [
+      "ck_audit_detail CHECK (jsonb_typeof(detail)='object')"
+    ],
+    "indexes": [
+      "ix_audit_env_time (environment_id, occurred_at, id)",
+      "ix_audit_project_time (project_id, occurred_at, id)",
+      "ix_audit_actor_time (actor_user_id, occurred_at, id)"
+    ],
+    "action_codes_binding": "the quarantine clearance linkage needs the stable action code environment.quarantine_cleared, which this table already carries in action_code.",
+    "append_only": "no UPDATE and no DELETE privilege is ever created on any column; G17 refuses UPDATE and DELETE for any role and a BEFORE TRUNCATE statement trigger refuses truncation. The table owner can still drop or disable those objects; the owner credential is migration-only and never leaves the migration path.",
+    "sequence": "the sequence is public.audit_event_id_seq, owned by authsvc_owner, granted USAGE and SELECT to the runtime role and probed with has_sequence_privilege. Objects live in schema public; no authsvc schema is created."
+  },
+  "secret_ref": {
+    "columns": [
+      {
+        "n": "id",
+        "t": "uuid",
+        "null": false,
+        "pk": true
+      },
+      {
+        "n": "environment_id",
+        "t": "uuid",
+        "null": false,
+        "fk": "environment(id) ON DELETE RESTRICT"
+      },
+      {
+        "n": "name",
+        "t": "text",
+        "null": false
+      },
+      {
+        "n": "class",
+        "t": "text",
+        "null": false
+      },
+      {
+        "n": "version",
+        "t": "integer",
+        "null": false
+      },
+      {
+        "n": "active_version",
+        "t": "integer",
+        "null": true
+      },
+      {
+        "n": "state",
+        "t": "text",
+        "null": false
+      }
+    ],
+    "constraints": [
+      "ck_secret_ref_class CHECK (class IN ('init_only','runtime'))",
+      "ck_secret_ref_state CHECK (state IN ('staged','active'))",
+      "ck_secret_ref_version CHECK (version >= 1 AND (active_version IS NULL OR active_version BETWEEN 1 AND version))",
+      "ck_secret_ref_state_active CHECK ((state='active' AND active_version IS NOT NULL) OR (state='staged' AND active_version IS NULL))",
+      "uq_secret_ref_env_name_version UNIQUE (environment_id, name, version)"
+    ],
+    "indexes": [
+      "ix_secret_ref_env_name (environment_id, name, version DESC)"
+    ],
+    "forbidden_columns": [
+      "value",
+      "password",
+      "secret_value",
+      "passphrase",
+      "raw_secret"
+    ],
+    "forbidden_enforcement": "no such column exists anywhere in the schema; a hygiene test scans models, guards and every migration for such column definitions; the leak scan in the test matrix covers the dump output",
+    "value_rule": "the row carries a keyring reference and a version only. The stand configuration keeps secret_refs separate with keyring identifiers and accepts no secret value in configuration; this schema adds no object-valued secret field to that mapping.",
+    "rotation_state": "D11 keeps runtime secret rotation disabled until the G2 gate passes"
+  },
+  "alembic_version": {
+    "managed_by": "alembic",
+    "mapped_in_orm": false,
+    "runtime_access": "none"
+  }
+}

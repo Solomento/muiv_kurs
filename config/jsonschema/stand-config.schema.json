@@ -1,0 +1,62 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://authsvc.invalid/config/jsonschema/stand-config.schema.json",
+  "title": "stand-config",
+  "description": "Restricted stand configuration import schema. The import limits that cannot be expressed in JSON Schema - at most 256 KiB measured in bytes, UTF-8 strict, root object only, nesting depth at most 8, no duplicate object keys, no NaN/Infinity - are enforced by authsvc.model.stand_config.parse_stand_config_json before this schema applies. Every object level is closed (additionalProperties false); publish ports are plain integers bound to 127.0.0.1 at normalization time (there is no input channel for a publish address); accepted image digests are validated server-side against trusted accepted-pin data, never against values in this document.",
+  "type": "object",
+  "additionalProperties": false,
+  "required": ["iam_version", "iam_digest", "pg_major", "pg_digest", "ports"],
+  "properties": {
+    "iam_version": {
+      "type": "string",
+      "pattern": "^[0-9]+\\.[0-9]+\\.[0-9]+$",
+      "description": "IAM version label; must be present in the trusted accepted pins."
+    },
+    "iam_digest": {
+      "type": "string",
+      "pattern": "^sha256:[0-9a-f]{64}$",
+      "description": "OCI index digest of the IAM image; must equal the accepted pin for iam_version. A linux/amd64 platform manifest digest is not accepted."
+    },
+    "pg_major": {
+      "type": "integer",
+      "minimum": 1,
+      "description": "PostgreSQL major version; must be present in the trusted accepted pins."
+    },
+    "pg_digest": {
+      "type": "string",
+      "pattern": "^sha256:[0-9a-f]{64}$",
+      "description": "OCI index digest of the PostgreSQL image; must equal the accepted pin for pg_major."
+    },
+    "ports": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["keycloak_http", "postgres"],
+      "description": "Published host ports. Values are plain integers 1024..65535 (rootless publication); keycloak_http + 1 is the Keycloak management port, so keycloak_http is at most 65534 and no other port may equal keycloak_http + 1. The stand publishes Keycloak over HTTP only: keycloak_https is reserved and the shared stand policy refuses it. The bind address is fixed to 127.0.0.1 by normalization and cannot be supplied.",
+      "properties": {
+        "keycloak_http": { "type": "integer", "minimum": 1024, "maximum": 65534 },
+        "keycloak_https": { "type": "integer", "minimum": 1024, "maximum": 65535 },
+        "postgres": { "type": "integer", "minimum": 1024, "maximum": 65535 }
+      }
+    },
+    "container_env": {
+      "type": "object",
+      "additionalProperties": false,
+      "description": "Schema-fixed typed container variable allowlist. Names matching DOCKER_*, COMPOSE_*, JAVA_OPTS* or KC_BOOTSTRAP_*, and any name not listed here, are rejected. KC_HEALTH_ENABLED and KC_HTTP_ENABLED serve the readiness checks and may only be true.",
+      "properties": {
+        "KC_HEALTH_ENABLED": { "type": "boolean", "const": true },
+        "KC_HTTP_ENABLED": { "type": "boolean", "const": true },
+        "KC_HOSTNAME": { "type": "string", "pattern": "^[A-Za-z0-9.-]{1,253}$" },
+        "PG_MAX_CONNECTIONS": { "type": "integer", "minimum": 1, "maximum": 10000 }
+      }
+    },
+    "secret_refs": {
+      "type": "object",
+      "additionalProperties": false,
+      "description": "Keyring references by schema-fixed name. Values are references only (keyring:... identifiers); secret values are never accepted in configuration.",
+      "properties": {
+        "iam_admin_bootstrap": { "type": "string", "pattern": "^keyring:[A-Za-z0-9._:@/-]{1,112}$" },
+        "pg_password": { "type": "string", "pattern": "^keyring:[A-Za-z0-9._:@/-]{1,112}$" }
+      }
+    }
+  }
+}

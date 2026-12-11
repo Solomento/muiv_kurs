@@ -1,0 +1,7 @@
+# Build-time dependency of the Windows desktop client.
+# The client runtime itself is stdlib-only (tkinter/ttk + urllib.request).
+#
+# component                     range                  used by
+pyinstaller>=6.22,<7                                # Windows EXE build (on Windows only)
+#
+# Not installable on Linux by design: the PyInstaller wheel is py3-none-win_amd64.
